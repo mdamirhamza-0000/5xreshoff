@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No <uses-permission> is needed: GLOBAL_ACTION_LOCK_SCREEN (API 28+) is allowed
-         for any enabled AccessibilityService. -->
+    <!-- GLOBAL_ACTION_LOCK_SCREEN (API 28+) needs no permission. INTERNET is used only
+         to ask GitHub whether a newer release exists (update popup). -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"

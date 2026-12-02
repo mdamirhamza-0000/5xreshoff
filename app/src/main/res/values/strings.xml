@@ -2,5 +2,9 @@
     <string name="app_name">Shorts SleepGuard</string>
     <string name="service_description">Locks the screen when the same short video loops 5 times in a row. Reads only on-screen text (kept as a temporary hash) and the video progress bar. Nothing is saved or sent anywhere.</string>
     <string name="open_settings">Enable in Accessibility settings</string>
+    <string name="update_title">Update available</string>
+    <string name="update_message">A new version of Shorts SleepGuard is available. Download it now?</string>
+    <string name="update_now">Update</string>
+    <string name="update_later">Later</string>
     <string name="intro">Turn on "Shorts SleepGuard" under Accessibility, then watch Shorts as usual.</string>
 </resources>
