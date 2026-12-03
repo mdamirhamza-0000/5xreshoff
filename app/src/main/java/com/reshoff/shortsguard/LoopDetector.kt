@@ -3,28 +3,37 @@ package com.reshoff.shortsguard
 /**
  * Pure, Android-free loop counter (easy to unit test).
  *
- * "Plays N times" == the video starts over N-1 times, so we lock after
- * (targetPlays - 1) progress wrap-arounds on the SAME video signature.
+ * Two independent triggers, whichever fires first:
+ *  1. Progress bar wrapped (end -> start) targetPlays-1 times on the same video.
+ *  2. Time fallback: the same video stayed on screen for [fallbackMs] with no touch.
+ *     This works even when the app does not expose its progress bar to accessibility.
  *
- * Privacy: only an Int hash of on-screen text is kept, in memory only.
+ * Privacy: only Int hashes are kept, in memory only.
  */
-class LoopDetector(
-    private val targetPlays: Int = 5,
-    private val fallbackMs: Long = 6 * 60_000L, // used only if no progress bar is readable
-) {
+class LoopDetector(private val targetPlays: Int = 5) {
     private var signature: Int? = null
-    private var wraps = 0
+    private var mismatches = 0
+    var wraps = 0; private set
+    var sawProgress = false; private set
     private var lastProgress: Float? = null
-    private var sawProgress = false
     private var sameSince = 0L
+    private var lastNow = 0L
+
+    val secondsOnSameVideo: Long get() = if (signature == null) 0 else (lastNow - sameSince) / 1000
 
     /** Returns true when the screen should be locked. */
-    fun onSnapshot(sig: Int, progress: Float?, nowMs: Long): Boolean {
-        if (sig != signature) {
-            reset()
-            signature = sig
-            sameSince = nowMs
+    fun onSnapshot(sig: Int, progress: Float?, nowMs: Long, fallbackMs: Long): Boolean {
+        lastNow = nowMs
+        val current = signature
+        if (current == null) {
+            start(sig, nowMs)
+        } else if (sig != current) {
+            // Tolerate a few flapping reads (a caption or "x days ago" text changing).
+            if (++mismatches >= MISMATCH_LIMIT) start(sig, nowMs)
+        } else {
+            mismatches = 0
         }
+
         if (progress != null) {
             sawProgress = true
             val prev = lastProgress
@@ -32,8 +41,7 @@ class LoopDetector(
             lastProgress = progress
         }
         if (wraps >= targetPlays - 1) return true
-        // Fallback: same video, no readable progress bar, nobody touched the phone.
-        return !sawProgress && nowMs - sameSince >= fallbackMs
+        return signature != null && nowMs - sameSince >= fallbackMs
     }
 
     /** User tapped / scrolled -> they are awake, start over. */
@@ -41,14 +49,22 @@ class LoopDetector(
 
     fun reset() {
         signature = null
+        mismatches = 0
         wraps = 0
         lastProgress = null
         sawProgress = false
         sameSince = 0L
     }
 
+    private fun start(sig: Int, nowMs: Long) {
+        reset()
+        signature = sig
+        sameSince = nowMs
+    }
+
     private companion object {
         const val END_ZONE = 0.80f
         const val START_ZONE = 0.20f
+        const val MISMATCH_LIMIT = 3
     }
 }

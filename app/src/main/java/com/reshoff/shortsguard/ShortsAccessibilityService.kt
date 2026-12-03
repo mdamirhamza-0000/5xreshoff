@@ -1,56 +1,94 @@
 package com.reshoff.shortsguard
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Watches YouTube / Instagram / Facebook / Snapchat short-video screens.
- * If the same video loops 5 times with no user interaction, locks the screen.
+ * Locks the screen if the same video loops 5 times (or stays on screen for the
+ * configured number of seconds) with no user interaction.
+ *
+ * Detection runs on a 1-second timer, NOT only on accessibility events, because a
+ * playing video produces almost no events.
  *
  * Reads only: view ids, on-screen text (hashed immediately), progress-bar value.
- * Nothing is logged, stored or sent anywhere.
+ * Nothing is logged or sent anywhere. A small status (numbers only) is written to
+ * private preferences so the app screen can show what the service currently sees.
  */
 class ShortsAccessibilityService : AccessibilityService() {
 
     private val detector = LoopDetector(targetPlays = 5)
+    private val handler = Handler(Looper.getMainLooper())
     private var lastPackage: String? = null
-    private var lastProcessedAt = 0L
+    private var running = false
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!running) return
+            try { poll() } catch (_: Exception) { /* never crash the service */ }
+            handler.postDelayed(this, POLL_MS)
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        running = true
+        handler.post(tick)
+    }
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        running = false
+        handler.removeCallbacksAndMessages(null)
+        return super.onUnbind(intent)
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
-        val pkg = event.packageName?.toString() ?: return
-
-        // New app in front -> forget everything.
-        if (pkg != lastPackage) {
-            detector.reset()
-            lastPackage = pkg
-        }
-
         when (event.eventType) {
             AccessibilityEvent.TYPE_VIEW_CLICKED,
             AccessibilityEvent.TYPE_VIEW_LONG_CLICKED,
-            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                detector.onUserInteraction() // user is awake
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> detector.onUserInteraction() // user is awake
+        }
+    }
+
+    override fun onInterrupt() = detector.reset()
+
+    private fun poll() {
+        val root = rootInActiveWindow
+        if (root == null) {
+            detector.reset()
+            saveStatus(null, false, false)
+            return
+        }
+        try {
+            val pkg = root.packageName?.toString()
+            if (pkg != lastPackage) {
+                detector.reset()
+                lastPackage = pkg
+            }
+            if (pkg == null || pkg !in WATCHED) {
+                saveStatus(pkg, false, false)
                 return
             }
-        }
 
-        // Throttle: progress bar updates fire many events per second.
-        val now = SystemClock.elapsedRealtime()
-        if (now - lastProcessedAt < MIN_INTERVAL_MS) return
-        lastProcessedAt = now
-
-        val root = rootInActiveWindow ?: return
-        try {
             val snap = scan(root)
             if (!snap.isShortScreen || snap.signature == null) {
                 detector.reset()
+                saveStatus(pkg, snap.isShortScreen, false)
                 return
             }
-            if (detector.onSnapshot(snap.signature, snap.progress, now)) {
+
+            val fallbackMs = getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getInt(KEY_FALLBACK_SEC, DEFAULT_FALLBACK_SEC) * 1000L
+            val lock = detector.onSnapshot(snap.signature, snap.progress, SystemClock.elapsedRealtime(), fallbackMs)
+            saveStatus(pkg, true, snap.progress != null)
+            if (lock) {
                 detector.reset()
                 performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) // API 28+
             }
@@ -59,7 +97,16 @@ class ShortsAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() = detector.reset()
+    private fun saveStatus(pkg: String?, shortScreen: Boolean, progressReadable: Boolean) {
+        getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PKG, pkg ?: "")
+            .putBoolean(KEY_SHORT, shortScreen)
+            .putBoolean(KEY_PROGRESS, progressReadable)
+            .putInt(KEY_WRAPS, detector.wraps)
+            .putLong(KEY_SECONDS, detector.secondsOnSameVideo)
+            .putLong(KEY_UPDATED, System.currentTimeMillis())
+            .apply()
+    }
 
     private class Snapshot(val signature: Int?, val progress: Float?, val isShortScreen: Boolean)
 
@@ -81,7 +128,7 @@ class ShortsAccessibilityService : AccessibilityService() {
             }
 
             val t = (node.text ?: node.contentDescription)?.toString()
-            if (t != null && t.length >= 4 && !COUNTER_LIKE.matches(t)) texts.add(t)
+            if (t != null && t.length >= 4 && !VOLATILE.matches(t)) texts.add(t)
 
             for (i in 0 until node.childCount) {
                 val child = node.getChild(i) ?: continue
@@ -96,17 +143,36 @@ class ShortsAccessibilityService : AccessibilityService() {
         return Snapshot(sig, progress, isShort)
     }
 
-    private companion object {
-        const val MIN_INTERVAL_MS = 400L
-        const val MAX_NODES = 300
-        const val MAX_DEPTH = 25
+    companion object {
+        const val PREFS = "status"
+        const val KEY_PKG = "pkg"
+        const val KEY_SHORT = "short"
+        const val KEY_PROGRESS = "progress"
+        const val KEY_WRAPS = "wraps"
+        const val KEY_SECONDS = "seconds"
+        const val KEY_UPDATED = "updated"
+        const val KEY_FALLBACK_SEC = "fallback_sec"
+        const val DEFAULT_FALLBACK_SEC = 120
 
-        // Resource-id fragments that appear on short-video screens. Ids change between
-        // app versions: confirm on your device with Android Studio's Layout Inspector
-        // or `adb shell uiautomator dump`, then adjust.
-        val SHORT_ID_HINTS = listOf("reel", "shorts", "clips", "spotlight")
+        private const val POLL_MS = 1000L
+        private const val MAX_NODES = 400
+        private const val MAX_DEPTH = 30
 
-        // Likes/comment counts ("1.2K", "345", "2 M") change and would break the signature.
-        val COUNTER_LIKE = Regex("^[\\d.,\\s]+[KkMmBb]?$")
+        private val WATCHED = setOf(
+            "com.google.android.youtube",
+            "com.instagram.android",
+            "com.facebook.katana",
+            "com.snapchat.android",
+        )
+
+        // Resource-id fragments that appear on short-video screens (ids vary by app version).
+        private val SHORT_ID_HINTS = listOf("reel", "shorts", "clips", "spotlight", "story_viewer")
+
+        // Texts that change while the same video plays: like/comment counts ("1.2K"),
+        // times ("0:15", "2 min"), and "x days ago".
+        private val VOLATILE = Regex(
+            "^[\\d.,:\\s]+([KkMmBb]|sec|secs|min|mins|hr|hrs|days?|ago)?.*$|.*\\bago\\b.*",
+            RegexOption.IGNORE_CASE
+        )
     }
 }
