@@ -1,11 +1,8 @@
 <resources>
-    <string name="app_name">Shorts SleepGuard</string>
-    <string name="service_description">Locks the screen when the same short video loops 5 times in a row. Reads only on-screen text (kept as a temporary hash) and the video progress bar. Nothing is saved or sent anywhere.</string>
-    <string name="open_settings">Enable in Accessibility settings</string>
-    <string name="fallback_label">Also lock if the same video stays on screen for %1$d seconds (works even if loop counting fails)</string>
-    <string name="update_title">Update available</string>
-    <string name="update_message">A new version of Shorts SleepGuard is available. Download it now?</string>
-    <string name="update_now">Update</string>
-    <string name="update_later">Later</string>
-    <string name="intro">Turn on "Shorts SleepGuard" under Accessibility, then watch Shorts as usual.</string>
+    <string name="app_name">Exam Prep (Unofficial)</string>
+    <string name="disclaimer">Unofficial app. Not made or endorsed by NTA. It only opens examprepkaro.nta.gov.in.</string>
+    <string name="offline">Page could not load. Check your internet connection.</string>
+    <string name="retry">Retry</string>
+    <string name="downloading">Download started</string>
+    <string name="cannot_open">No app can open this</string>
 </resources>

@@ -3,16 +3,15 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// CI passes -PversionCode=<run number>; it must match the release tag "apk-<n>".
 val ciVersionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull() ?: 1
 
 android {
-    namespace = "com.reshoff.shortsguard"
+    namespace = "com.reshoff.examprep"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.reshoff.shortsguard"
-        minSdk = 28 // GLOBAL_ACTION_LOCK_SCREEN needs API 28
+        applicationId = "com.reshoff.examprep"
+        minSdk = 24
         targetSdk = 34
         versionCode = ciVersionCode
         versionName = "1.0.$ciVersionCode"

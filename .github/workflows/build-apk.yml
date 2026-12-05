@@ -2,7 +2,6 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,10 +22,16 @@ jobs:
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon -PversionCode=${{ github.run_number }}
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk ShortsSleepGuard.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk ExamPrepUnofficial.apk
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExamPrepUnofficial
+          path: ExamPrepUnofficial.apk
       - name: Publish release
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
-          name: Shorts SleepGuard APK #${{ github.run_number }}
-          files: ShortsSleepGuard.apk
+          name: Exam Prep (Unofficial) APK #${{ github.run_number }}
+          files: ExamPrepUnofficial.apk
